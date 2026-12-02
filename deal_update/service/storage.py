@@ -12,7 +12,7 @@ _lock = threading.Lock()
 class FileStore:
     def __init__(self, root: str | Path):
         self.root = Path(root)
-        for d in ("proposals", "decisions"):
+        for d in ("proposals", "decisions", "events"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
 
     def put_page(self, slug: str, page: dict) -> None:
@@ -32,6 +32,16 @@ class FileStore:
 
     def decisions_for(self, doc_ids: list[str]) -> dict[str, dict]:
         return {d: v for d in doc_ids if (v := self.get_decision(d))}
+
+    def log_event(self, ev: dict) -> None:
+        with _lock:
+            (self.root / "events" / f"{ev['at']}-{os.urandom(3).hex()}.json").write_text(json.dumps(ev))
+
+    def list_all(self, coll: str) -> list[dict]:
+        out = []
+        for p in sorted((self.root / coll).glob("*.json")):
+            d = json.loads(p.read_text()); d.setdefault("_id", p.stem); out.append(d)
+        return out
 
 
 class FirestoreStore:
@@ -57,6 +67,12 @@ class FirestoreStore:
 
     def decisions_for(self, doc_ids: list[str]) -> dict[str, dict]:
         return {d: v for d in doc_ids if (v := self.get_decision(d))}
+
+    def log_event(self, ev: dict) -> None:
+        self.db.collection("events").document(f"{ev['at']}-{os.urandom(3).hex()}").set(ev)
+
+    def list_all(self, coll: str) -> list[dict]:
+        return [{**d.to_dict(), "_id": d.id} for d in self.db.collection(coll).stream()]
 
 
 class PostgresStore:
@@ -102,6 +118,14 @@ class PostgresStore:
         with self._conn() as c:
             rows = c.execute("SELECT id, data FROM du_docs WHERE coll = 'decisions' AND id = ANY(%s)", (list(doc_ids),)).fetchall()
         return {i: d for i, d in rows}
+
+    def log_event(self, ev: dict) -> None:
+        self._put("events", f"{ev['at']}-{os.urandom(3).hex()}", ev)
+
+    def list_all(self, coll: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT id, data FROM du_docs WHERE coll = %s", (coll,)).fetchall()
+        return [{**d, "_id": i} for i, d in rows]
 
 
 def get_store():

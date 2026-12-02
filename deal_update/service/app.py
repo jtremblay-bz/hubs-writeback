@@ -14,9 +14,10 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 from fastapi import FastAPI, Header, HTTPException, Request  # noqa: E402
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse  # noqa: E402
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse  # noqa: E402
+from datetime import datetime  # noqa: E402
 
-from deal_update.service import actions, render, storage, tokens  # noqa: E402
+from deal_update.service import actions, adoption, render, storage, tokens  # noqa: E402
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 store = storage.get_store()
@@ -29,6 +30,19 @@ def _page(token: str) -> tuple[str, dict]:
     if not page:
         raise HTTPException(404, "This link is not valid or has expired. Ask for a new one.")
     return slug, page
+
+
+def _log(ev: dict) -> None:
+    """Usage tracking must never break a page or an approval."""
+    try:
+        store.log_event({**ev, "at": datetime.now().isoformat(timespec="seconds")})
+    except Exception as e:
+        print("event log failed:", type(e).__name__, str(e)[:120], flush=True)
+
+
+def _manager(token: str) -> None:
+    if tokens.verify(token) != "adoption":
+        raise HTTPException(404, "This link is not valid or has expired. Ask for a new one.")
 
 
 def _doc_ids(page: dict) -> list[str]:
@@ -45,13 +59,14 @@ def healthz():
 
 @app.get("/r/{token}", response_class=HTMLResponse)
 def rep_page(token: str):
-    _, page = _page(token)
+    slug, page = _page(token)
+    _log({"type": "open", "slug": slug})
     return HTMLResponse(render.page_html(token, page, store.decisions_for(_doc_ids(page))), headers=HEAD)
 
 
 @app.post("/r/{token}/act")
 async def act(token: str, request: Request):
-    _, page = _page(token)
+    slug, page = _page(token)
     form = await request.form()
     doc_id, action = str(form.get("doc_id", "")), str(form.get("action", ""))
     if doc_id not in _doc_ids(page) or action not in ("approve", "decline", "edit"):
@@ -67,8 +82,34 @@ async def act(token: str, request: Request):
                 edits[r["field"]] = v
         if not edits:
             action = "approve"                       # nothing was changed, so it is a plain approval
-    actions.apply(store, page, page["meta"]["rep"], doc_id, action, edits, str(form.get("comment", "")))
+    rec = actions.apply(store, page, page["meta"]["rep"], doc_id, action, edits, str(form.get("comment", "")))
+    _log({"type": "act", "slug": slug, "doc": doc_id, "action": action, "status": (rec.get("result") or {}).get("status", "")})
     return RedirectResponse(f"/r/{token}#d{doc_id.replace('-pov', '')}", status_code=303, headers=HEAD)
+
+
+def _adoption_data() -> dict:
+    return adoption.compute(store.list_all("proposals"), store.list_all("decisions"), store.list_all("events"))
+
+
+@app.get("/adoption/{token}", response_class=HTMLResponse)
+def adoption_page(token: str):
+    _manager(token)
+    return HTMLResponse(adoption.page_html(_adoption_data()), headers=HEAD)
+
+
+@app.get("/adoption/{token}/json")
+def adoption_json(token: str):
+    _manager(token)
+    d = _adoption_data()
+    d["fields"] = dict(d["fields"])
+    d["reps"] = [{**r, "status": r["status"][0]} for r in d["reps"]]
+    return JSONResponse(d, headers=HEAD)
+
+
+@app.get("/adoption/{token}/csv")
+def adoption_csv(token: str):
+    _manager(token)
+    return PlainTextResponse(adoption.csv_text(_adoption_data()), headers={**HEAD, "Content-Disposition": "attachment; filename=deal_update_adoption.csv"})
 
 
 @app.post("/admin/ingest")

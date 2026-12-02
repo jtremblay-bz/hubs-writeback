@@ -71,7 +71,7 @@ def apply(store, page: dict, rep_name: str, doc_id: str, action: str, edits: dic
                             w = executor.write_sandbox(prop, plan, rep_name, act, edits, now)
                         else:
                             w = executor.write_prod(prop, plan, rep_name, act, edits, now)
-                        rec = {**base, "result": {"status": "partial" if w["not_stuck"] else "written", "at": w["at"], "count": len(w["written"]),
+                        rec = {**base, "result": {"status": "partial" if w["not_stuck"] else "written", "at": w["at"], "count": len(w["written"]), "written": list(w["written"]),
                                                   "skipped": [s.get("field") for s in w["skipped"]], "not_stuck": w["not_stuck"],
                                                   "reason": ("Some fields changed in HubSpot after this was proposed and were left alone: " + ", ".join(s.get("field", "") for s in w["skipped"])) if w["skipped"] else "",
                                                   "undo_file": os.path.basename(w.get("undo_file", "") or ""), "before": w.get("before", {})}}

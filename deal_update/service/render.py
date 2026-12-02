@@ -53,7 +53,8 @@ def _status(dec: dict | None) -> str:
     r = dec.get("result") or {}
     st = r.get("status", "")
     when = esc((r.get("at") or dec.get("at") or "")[:16].replace("T", " "))
-    text = {"written": f"Written to HubSpot at {when} ({r.get('count', 0)} fields). {r.get('reason', '')}",
+    names = ", ".join(LABEL.get(f, f) for f in (r.get("written") or []))
+    text = {"written": f"Written to HubSpot at {when}: {r.get('count', 0)} fields" + (f" ({names})" if names else "") + f". {r.get('reason', '')}",
             "partial": f"Partly written at {when}: some fields did not save. {r.get('reason', '')}",
             "declined": f"Declined at {when}. Nothing was changed in HubSpot.",
             "not_live": r.get("reason", "Saved. Writing to HubSpot is not switched on for this deal yet."),
