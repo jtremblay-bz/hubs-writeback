@@ -88,7 +88,7 @@ def compute(pages: list[dict], decisions: list[dict], events: list[dict], today:
         day = (today - timedelta(days=i)).strftime("%Y-%m-%d")
         days.append({"day": day, "openers": len({s for s, ts in opens.items() for t in ts if _day(t) == day}),
                      "decisions": sum(1 for d in decisions if _day(d.get("at", "")) == day)})
-    totals = {"invited": len(reps), "opened": sum(1 for r in reps if r["opens"]), "acted": sum(1 for r in reps if r["decided"]),
+    totals = {"invited": len(reps), "opened": sum(1 for r in reps if r["opens"] or r["decided"]), "acted": sum(1 for r in reps if r["decided"]),
               "approved": sum(r["approved"] for r in reps), "edited": sum(r["edited"] for r in reps), "declined": sum(r["declined"] for r in reps),
               "written": sum(r["written"] for r in reps), "blocked": sum(r["blocked"] for r in reps), "items": sum(r["items"] for r in reps),
               "tracking_since": first_event[:10]}
@@ -105,7 +105,7 @@ def page_html(data: dict, title: str = "Deal Update adoption") -> str:
     pct = lambda a, b: f"{round(100 * a / b)}%" if b else "0%"
     tiles = "".join([
         _tile("reps and SEs invited", t["invited"]),
-        _tile("have opened their link" if t["tracking_since"] else "opened (tracking starts now)", f'{t["opened"]} ({pct(t["opened"], t["invited"])})' if t["tracking_since"] else "n/a"),
+        _tile("have opened their link (anyone who decided counts)", f'{t["opened"]} ({pct(t["opened"], t["invited"])})'),
         _tile("have made at least one decision", f'{t["acted"]} ({pct(t["acted"], t["invited"])})', "g"),
         _tile("approved", t["approved"], "g"), _tile("approved with edits", t["edited"], "g"), _tile("declined", t["declined"], "y"),
         _tile("written to HubSpot", t["written"], "g"), _tile("blocked or needs a fix", t["blocked"], "r" if t["blocked"] else ""),
@@ -120,7 +120,7 @@ def page_html(data: dict, title: str = "Deal Update adoption") -> str:
                     f'<td class="num">{r["written"]}</td><td class="num">{r["blocked"] or ""}</td>'
                     f'<td><div class="bar2" title="{r["decided"]} of {r["items"]}"><i style="width:{min(cov, 100)}%"></i></div>{cov}%</td>'
                     f'<td>{esc(r["last_act"][:16].replace("T", " "))}</td></tr>')
-    rep_table = ('<div class="scroll"><table class="t"><tr><th>Person</th><th>Status</th><th>Deals to review</th><th>Opens</th><th>Last opened</th><th>Approved</th>'
+    rep_table = (f'<div class="scroll"><table class="t"><tr><th>Person</th><th>Status</th><th>Deals to review</th><th>Opens since {esc(t["tracking_since"] or "tracking began")}</th><th>Last opened</th><th>Approved</th>'
                  '<th>Edited</th><th>Declined</th><th>Written</th><th>Blocked</th><th>Decided</th><th>Last decision</th></tr>' + "".join(rows) + "</table></div>")
     dec = "".join(f'<tr><td>{esc(d.get("by"))}</td><td>{esc(dn.get(d.get("deal"), d.get("deal")))}{" (POV)" if d.get("part") == "pov" else ""}</td><td>{esc(d.get("at", "")[:16].replace("T", " "))}</td>'
                   f'<td>{esc(d.get("comment") or "No reason given")}</td></tr>' for d in sorted(data["declines"], key=lambda d: d.get("at", ""), reverse=True))
@@ -131,7 +131,8 @@ def page_html(data: dict, title: str = "Deal Update adoption") -> str:
     days = "".join(f'<span>{esc(d["day"][5:])}</span><span><i style="width:{100 * d["openers"] / mx}%"></i> {d["openers"]}</span>'
                    f'<span><i class="d" style="width:{100 * d["decisions"] / mx}%"></i> {d["decisions"]}</span>' for d in data["days"])
     fld = "".join(f'<tr><td>{esc(LABEL.get(f, f))}</td><td class="num">{n}</td></tr>' for f, n in data["fields"].most_common())
-    note = (f'Opens are counted from {esc(t["tracking_since"])}.' if t["tracking_since"] else "Open tracking has not recorded anything yet.")
+    note = ((f'Page opens are only counted from {esc(t["tracking_since"])}, so earlier opens are not shown; anyone with a decision has opened their page. ' if t["tracking_since"] else "Open tracking has not recorded anything yet. ")
+            + "Decision times of 11/25 09:17 are when held approvals were replayed after writes went live, not the original click.")
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
             f'<title>{esc(title)}</title><style>{CSS}{CSS_EXTRA}</style></head><body><main>'
             f'<header class="brand"><span class="logo"><img alt="Blitzy" src="data:image/webp;base64,{LOGO}"></span><div><h1>{esc(title)}</h1>'
