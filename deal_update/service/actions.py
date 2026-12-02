@@ -58,7 +58,11 @@ def apply(store, page: dict, rep_name: str, doc_id: str, action: str, edits: dic
                 prop = build_prop(deal, part, doc_id)
                 errs = executor.validate_edits(prop, edits, date.today())
                 if errs:
-                    rec = {**base, "result": {"status": "fix", "reason": "Fix these, then approve again.", "errors": {k: " ".join(v) for k, v in errs.items()}}}
+                    msgs = {k: " ".join(v) for k, v in errs.items()}
+                    if "next_step_date" in msgs and "after today" in msgs["next_step_date"]:
+                        msgs["next_step_date"] = ("The proposed date has already passed. Set a new date after today in the edit box below "
+                                                  "(next step date, and the date in the next step text), then choose Approve with my edits.")
+                    rec = {**base, "result": {"status": "fix", "reason": "Nothing was written. Fix this, then approve again.", "errors": msgs}}
                 else:
                     fresh = hubspot_ro.get_deal(deal_id, [r["field"] for r in prop["rows"]], token_env=token_env)
                     plan = executor.plan(prop, edits or {}, fresh, date.today(), now)

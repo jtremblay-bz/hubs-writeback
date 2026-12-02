@@ -77,7 +77,7 @@ def _changes(rows) -> str:
     return '<dl class="changes" style="display:grid;gap:6px;margin:0">' + "".join(out) + "</dl>"
 
 
-def _editor(rows) -> str:
+def _editor(rows, open_: bool = False) -> str:
     fields = []
     for r in rows:
         f = r["field"]
@@ -91,7 +91,7 @@ def _editor(rows) -> str:
         else:
             ctl = f'<textarea name="e__{esc(f)}" rows="{5 if f == "blitzy_activity_log" else 3}">{esc(r["after"])}</textarea>'
         fields.append(f'<label>{esc(LABEL.get(f, f))}{ctl}</label>')
-    return ('<details><summary>Edit before approving</summary><div class="editor"><div class="note">Change anything you disagree with. '
+    return (f'<details{" open" if open_ else ""}><summary>Edit before approving</summary><div class="editor"><div class="note">Change anything you disagree with. '
             'Only the fields you change are recorded as edits. Checks run before anything is written.</div>' + "".join(fields) +
             '<div><button class="ok" name="action" value="edit">Approve with my edits</button></div></div></details>')
 
@@ -102,7 +102,7 @@ def _bar(token: str, doc_id: str, rows, dec, can_act: bool, label: str) -> str:
     return (f'<form method="post" action="/r/{esc(token)}/act"><input type="hidden" name="doc_id" value="{esc(doc_id)}">'
             f'<div class="bar"><button class="ok" name="action" value="approve">Approve</button><button class="no" name="action" value="decline">Decline</button>'
             f'<input type="text" name="comment" placeholder="Comment (optional)" aria-label="Comment for {esc(label)}" maxlength="500">{_status(dec)}</div>'
-            f'{_editor(rows)}</form>')
+            f'{_editor(rows, ((dec or {}).get("result") or {}).get("status") == "fix")}</form>')
 
 
 def _deal(token: str, page: dict, d: dict, decs: dict) -> str:
