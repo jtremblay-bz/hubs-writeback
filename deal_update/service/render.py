@@ -138,10 +138,10 @@ def _deal(token: str, page: dict, d: dict, decs: dict) -> str:
     return "".join(out)
 
 
-def page_html(token: str, page: dict, decs: dict) -> str:
+def page_html(token: str, page: dict, decs: dict, live: bool = False) -> str:
     m, deals = page["meta"], page["deals"]
     today = [d for d in deals if d.get("today")]; back = [d for d in deals if not d.get("today")]
-    live = m.get("live")
+    live = live or m.get("live")
     banner = ("Live. When you approve, the change is written to the deal in HubSpot within seconds, and you will see “Written to HubSpot” here. Decline leaves the deal unchanged. "
               "Anything held is explained on the card." if live else "Rehearsal. Your decisions are saved here, but nothing is written to HubSpot yet.")
     title = f'{m["rep"]}: ' + ("POV fields to review" if m["kind"] == "se" else "deal updates")

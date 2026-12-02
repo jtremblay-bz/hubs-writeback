@@ -17,6 +17,7 @@ from fastapi import FastAPI, Header, HTTPException, Request  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse  # noqa: E402
 from datetime import datetime  # noqa: E402
 
+from deal_update import prod_writer  # noqa: E402
 from deal_update.service import actions, adoption, render, storage, tokens  # noqa: E402
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -30,6 +31,11 @@ def _page(token: str) -> tuple[str, dict]:
     if not page:
         raise HTTPException(404, "This link is not valid or has expired. Ask for a new one.")
     return slug, page
+
+
+def _writes_on() -> bool:
+    """True when approvals really write to HubSpot (the same switches the writer checks), so the page never says Rehearsal while live."""
+    return os.environ.get("DEAL_UPDATE_PROD_WRITES") == "1" and (prod_writer.allow_all() or bool(prod_writer.allowed_deals()))
 
 
 def _log(ev: dict) -> None:
@@ -68,7 +74,7 @@ def healthz():
 def rep_page(token: str):
     slug, page = _page(token)
     _log({"type": "open", "slug": slug})
-    return HTMLResponse(render.page_html(token, page, store.decisions_for(_doc_ids(page))), headers=HEAD)
+    return HTMLResponse(render.page_html(token, page, store.decisions_for(_doc_ids(page)), live=_writes_on()), headers=HEAD)
 
 
 @app.post("/r/{token}/act")
