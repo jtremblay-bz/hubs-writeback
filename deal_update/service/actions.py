@@ -20,7 +20,8 @@ def get_owners() -> dict:
         return _owners["data"]
     req = urllib.request.Request("https://api.hubapi.com/crm/v3/owners?limit=500", headers={"Authorization": "Bearer " + os.environ["HUBSPOT_PROD_TOKEN"]})
     res = json.load(urllib.request.urlopen(req, timeout=30))["results"]
-    _owners.update(at=time.time(), data={str(o["id"]): {"name": f'{o.get("firstName","")} {o.get("lastName","")}'.strip(), "email": o.get("email", "")} for o in res})
+    _owners.update(at=time.time(), data={str(o["id"]): {"name": f'{o.get("firstName","")} {o.get("lastName","")}'.strip(), "email": o.get("email", ""),
+                                                         "team": next((t["name"] for t in (o.get("teams") or []) if t.get("primary")), "")} for o in res})
     return _owners["data"]
 
 

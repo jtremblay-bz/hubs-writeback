@@ -40,9 +40,16 @@ def _log(ev: dict) -> None:
         print("event log failed:", type(e).__name__, str(e)[:120], flush=True)
 
 
-def _manager(token: str) -> None:
-    if tokens.verify(token) != "adoption":
+# Manager dashboards: token slug -> (title, HubSpot primary teams it covers). None = everyone. Mint with tokens.sign(slug).
+MANAGERS = {"adoption": ("Deal Update adoption", None),
+            "adoption-matt-virzi": ("Deal Update adoption: Matt Virzi's team (Core East)", ["Core East"])}
+
+
+def _manager(token: str) -> tuple[str, list[str] | None]:
+    slug = tokens.verify(token)
+    if slug not in MANAGERS:
         raise HTTPException(404, "This link is not valid or has expired. Ask for a new one.")
+    return MANAGERS[slug]
 
 
 def _doc_ids(page: dict) -> list[str]:
@@ -87,20 +94,25 @@ async def act(token: str, request: Request):
     return RedirectResponse(f"/r/{token}#d{doc_id.replace('-pov', '')}", status_code=303, headers=HEAD)
 
 
-def _adoption_data() -> dict:
-    return adoption.compute(store.list_all("proposals"), store.list_all("decisions"), store.list_all("events"))
+def _adoption_data(only_teams: list[str] | None) -> dict:
+    try:
+        teams = {o["name"]: o["team"] for o in actions.get_owners().values()}
+    except Exception as e:
+        print("owner teams unavailable:", type(e).__name__, flush=True)
+        teams = {}
+    return adoption.compute(store.list_all("proposals"), store.list_all("decisions"), store.list_all("events"), teams=teams, only_teams=only_teams)
 
 
 @app.get("/adoption/{token}", response_class=HTMLResponse)
 def adoption_page(token: str):
-    _manager(token)
-    return HTMLResponse(adoption.page_html(_adoption_data()), headers=HEAD)
+    title, teams = _manager(token)
+    return HTMLResponse(adoption.page_html(_adoption_data(teams), title), headers=HEAD)
 
 
 @app.get("/adoption/{token}/json")
 def adoption_json(token: str):
-    _manager(token)
-    d = _adoption_data()
+    _, teams = _manager(token)
+    d = _adoption_data(teams)
     d["fields"] = dict(d["fields"])
     d["reps"] = [{**r, "status": r["status"][0]} for r in d["reps"]]
     return JSONResponse(d, headers=HEAD)
@@ -108,8 +120,8 @@ def adoption_json(token: str):
 
 @app.get("/adoption/{token}/csv")
 def adoption_csv(token: str):
-    _manager(token)
-    return PlainTextResponse(adoption.csv_text(_adoption_data()), headers={**HEAD, "Content-Disposition": "attachment; filename=deal_update_adoption.csv"})
+    _, teams = _manager(token)
+    return PlainTextResponse(adoption.csv_text(_adoption_data(teams)), headers={**HEAD, "Content-Disposition": "attachment; filename=deal_update_adoption.csv"})
 
 
 @app.post("/admin/ingest")

@@ -28,8 +28,16 @@ def _day(ts: str) -> str:
     return (ts or "")[:10]
 
 
-def compute(pages: list[dict], decisions: list[dict], events: list[dict], today: datetime | None = None) -> dict:
+def compute(pages: list[dict], decisions: list[dict], events: list[dict], today: datetime | None = None,
+            teams: dict[str, str] | None = None, only_teams: list[str] | None = None) -> dict:
+    """teams maps a person's name to their primary HubSpot team; only_teams limits the view to those teams (a manager's view)."""
     today = today or datetime.now()
+    if only_teams is not None:
+        keep = {n for n, t in (teams or {}).items() if t in only_teams}
+        pages = [p for p in pages if p.get("meta", {}).get("rep") in keep]
+        decisions = [d for d in decisions if d.get("by") in keep]
+        slugs = {p.get("_id") for p in pages}
+        events = [e for e in events if e.get("slug") in slugs]
     opens: dict[str, list[str]] = defaultdict(list)
     acts: dict[str, list[dict]] = defaultdict(list)
     for e in events:
@@ -65,7 +73,7 @@ def compute(pages: list[dict], decisions: list[dict], events: list[dict], today:
         reps.append({"slug": slug, "name": name, "kind": kind, "items": items, "opens": len(o), "last_open": o[-1] if o else "",
                      "approved": c["approve"], "edited": c["edit"], "declined": c["decline"], "decided": decided,
                      "written": sum(st[k] for k in WRITTEN), "blocked": sum(st[k] for k in BLOCKED), "last_act": last_act,
-                     "coverage": (decided / items) if items else 0.0, "status": status})
+                     "coverage": (decided / items) if items else 0.0, "status": status, "team": (teams or {}).get(name, "")})
     order = {"s-none": 0, "s-open": 1, "s-dec": 2, "s-act": 3}
     reps.sort(key=lambda r: (order[r["status"][1]], r["name"]))
 
@@ -92,7 +100,7 @@ def _tile(label: str, value, cls: str = "") -> str:
     return f'<div class="tile {cls}"><b>{esc(value)}</b><span>{esc(label)}</span></div>'
 
 
-def page_html(data: dict, names_by_slug: dict[str, str] | None = None) -> str:
+def page_html(data: dict, title: str = "Deal Update adoption") -> str:
     t, reps, dn = data["totals"], data["reps"], data["deal_names"]
     pct = lambda a, b: f"{round(100 * a / b)}%" if b else "0%"
     tiles = "".join([
@@ -105,7 +113,7 @@ def page_html(data: dict, names_by_slug: dict[str, str] | None = None) -> str:
     rows = []
     for r in reps:
         cov = round(100 * r["coverage"])
-        rows.append(f'<tr><td><b>{esc(r["name"])}</b><div class="meta">{"SE" if r["kind"] == "se" else "AE"}</div></td>'
+        rows.append(f'<tr><td><b>{esc(r["name"])}</b><div class="meta">{"SE" if r["kind"] == "se" else "AE"}{(" · " + esc(r["team"])) if r.get("team") else ""}</div></td>'
                     f'<td><span class="pill {r["status"][1]}">{esc(r["status"][0])}</span></td>'
                     f'<td class="num">{r["items"]}</td><td class="num">{r["opens"]}</td><td>{esc(r["last_open"][:16].replace("T", " "))}</td>'
                     f'<td class="num">{r["approved"]}</td><td class="num">{r["edited"]}</td><td class="num">{r["declined"]}</td>'
@@ -125,8 +133,8 @@ def page_html(data: dict, names_by_slug: dict[str, str] | None = None) -> str:
     fld = "".join(f'<tr><td>{esc(LABEL.get(f, f))}</td><td class="num">{n}</td></tr>' for f, n in data["fields"].most_common())
     note = (f'Opens are counted from {esc(t["tracking_since"])}.' if t["tracking_since"] else "Open tracking has not recorded anything yet.")
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-            f'<title>Deal Update adoption</title><style>{CSS}{CSS_EXTRA}</style></head><body><main>'
-            f'<header class="brand"><span class="logo"><img alt="Blitzy" src="data:image/webp;base64,{LOGO}"></span><div><h1>Deal Update adoption</h1>'
+            f'<title>{esc(title)}</title><style>{CSS}{CSS_EXTRA}</style></head><body><main>'
+            f'<header class="brand"><span class="logo"><img alt="Blitzy" src="data:image/webp;base64,{LOGO}"></span><div><h1>{esc(title)}</h1>'
             f'<p class="sub">Who is using it, what they decide, and what reached HubSpot. {note} Decisions are counted from the stored records.</p></div></header>'
             f'<div class="tiles">{tiles}</div><h2>By person (not opened first, so the nudge list is at the top)</h2>{rep_table}'
             f'<h2>Last 14 days</h2><div class="days"><b>Day</b><b>People who opened</b><b>Decisions made</b>{days}</div>'
