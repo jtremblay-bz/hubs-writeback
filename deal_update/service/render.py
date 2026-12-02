@@ -106,7 +106,10 @@ def _bar(token: str, doc_id: str, rows, dec, can_act: bool, label: str) -> str:
 
 
 def _deal(token: str, page: dict, d: dict, decs: dict) -> str:
-    kind = page["meta"]["kind"]; dec = decs.get(d["id"])
+    kind = page["meta"]["kind"]
+    cur = d.get("asof") or page["meta"]["asof"]
+    same = lambda x: x if x and x.get("asof") == cur else None           # a decision on an older proposal does not describe this one
+    dec = same(decs.get(d["id"]))
     cls = "deal" + (" ok" if (dec or {}).get("result", {}).get("status") in ("written", "partial") else " no" if (dec or {}).get("result", {}).get("status") == "declined" else "")
     out = [f'<article class="{cls}" id="d{esc(d["id"])}"><div class="top"><span class="chip">{esc(d["stage"])}</span><span class="name">{esc(d["name"])}</span>'
            f'<span class="meta">{esc(("$%s" % format(int(float(d["amount"])), ",")) if d.get("amount") not in (None, "", "0") else "")} · {esc(d["conf"])} confidence · {esc(d["evidence"])} evidence</span>'
@@ -130,7 +133,7 @@ def _deal(token: str, page: dict, d: dict, decs: dict) -> str:
         out.append(_bar(token, d["id"], main, dec, True, d["name"]))
     pov = d.get("pov")
     if pov:
-        pdec = decs.get(d["id"] + "-pov")
+        pdec = same(decs.get(d["id"] + "-pov"))
         out.append(f'<div class="pov"><b>POV fields, for the SE{(" (" + esc(pov["se"]) + ")") if pov.get("se") else ""}</b><div class="note">{esc(pov["note"])}</div>'
                    + _changes(pov["rows"]) + (f'<div class="note">Success criteria: {esc(pov["status"])}</div>' if pov.get("status") else "")
                    + _bar(token, d["id"] + "-pov", pov["rows"], pdec, kind == "se", d["name"] + " POV") + "</div>")

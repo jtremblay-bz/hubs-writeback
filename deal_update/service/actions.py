@@ -36,7 +36,7 @@ def apply(store, page: dict, rep_name: str, doc_id: str, action: str, edits: dic
     deal = next((d for d in page["deals"] if d["id"] == deal_id), None)
     now = datetime.now()
     base = {"decision": action, "by": rep_name, "at": now.isoformat(timespec="seconds"), "comment": (comment or "")[:500],
-            "asof": page["meta"]["asof"], "deal": deal_id, "part": part, "edits": edits or {}}
+            "asof": (deal or {}).get("asof") or page["meta"]["asof"], "deal": deal_id, "part": part, "edits": edits or {}}
     if not deal:
         return {**base, "result": {"status": "error", "reason": "That deal is not on this page."}}
     portal = deal.get("portal", "prod")
