@@ -77,16 +77,27 @@ def _changes(rows) -> str:
     return '<dl class="changes" style="display:grid;gap:6px;margin:0">' + "".join(out) + "</dl>"
 
 
-def _editor(rows, open_: bool = False) -> str:
+def _iso(v: str) -> str:
+    """A date input needs YYYY-MM-DD; show an unparseable value as blank rather than break the field."""
+    from deal_update import rules
+    d = rules.parse_date(v)
+    return d.isoformat() if d else ""
+
+
+def _editor(rows, open_: bool = False, typed: dict | None = None) -> str:
     fields = []
+    typed = typed or {}
     for r in rows:
         f = r["field"]
+        r = {**r, "after": typed[f] if f in typed else r["after"]}   # after a failed approve, keep what the rep typed
         if f in OPTS:
             opts = "".join(f'<option{" selected" if o == r["after"] else ""}>{esc(o)}</option>' for o in OPTS[f])
             if r["after"] not in OPTS[f]:
                 opts = f'<option selected>{esc(r["after"])}</option>' + opts
             ctl = f'<select name="e__{esc(f)}">{opts}</select>'
-        elif f in ("next_step_date", "pov_risk_score"):
+        elif f == "next_step_date":
+            ctl = f'<input type="date" name="e__{esc(f)}" value="{esc(_iso(r["after"]))}">'
+        elif f == "pov_risk_score":
             ctl = f'<input type="text" name="e__{esc(f)}" value="{esc(r["after"])}">'
         else:
             ctl = f'<textarea name="e__{esc(f)}" rows="{5 if f == "blitzy_activity_log" else 3}">{esc(r["after"])}</textarea>'
@@ -102,7 +113,7 @@ def _bar(token: str, doc_id: str, rows, dec, can_act: bool, label: str) -> str:
     return (f'<form method="post" action="/r/{esc(token)}/act"><input type="hidden" name="doc_id" value="{esc(doc_id)}">'
             f'<div class="bar"><button class="ok" name="action" value="approve">Approve</button><button class="no" name="action" value="decline">Decline</button>'
             f'<input type="text" name="comment" placeholder="Comment (optional)" aria-label="Comment for {esc(label)}" maxlength="500">{_status(dec)}</div>'
-            f'{_editor(rows, ((dec or {}).get("result") or {}).get("status") == "fix")}</form>')
+            f'{_editor(rows, ((dec or {}).get("result") or {}).get("status") == "fix", (dec or {}).get("edits") if ((dec or {}).get("result") or {}).get("status") == "fix" else None)}</form>')
 
 
 def _deal(token: str, page: dict, d: dict, decs: dict) -> str:

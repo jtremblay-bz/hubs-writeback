@@ -18,7 +18,7 @@ from fastapi import FastAPI, Header, HTTPException, Request  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse  # noqa: E402
 from datetime import datetime  # noqa: E402
 
-from deal_update import prod_writer  # noqa: E402
+from deal_update import prod_writer, rules  # noqa: E402
 from deal_update.service import actions, adoption, deck, render, storage, tokens  # noqa: E402
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -92,8 +92,12 @@ async def act(token: str, request: Request):
         rows = (deal.get("pov") or {}).get("rows", []) if part == "pov" else [r for r in deal["rows"] if r["field"] not in render.AUTO]
         for r in rows:
             v = str(form.get("e__" + r["field"], r["after"])).strip()
-            if v != r["after"].strip():
+            same = r["field"] == "next_step_date" and v and rules.parse_date(v) and rules.parse_date(v) == rules.parse_date(r["after"])
+            if v != r["after"].strip() and not same:
                 edits[r["field"]] = v
+        nd, ns = next((r for r in rows if r["field"] == "next_step_date"), None), next((r for r in rows if r["field"] == "hs_next_step"), None)
+        if nd and ns and "next_step_date" in edits and "hs_next_step" not in edits and edits["next_step_date"] and nd["after"].strip() in ns["after"]:
+            edits["hs_next_step"] = ns["after"].replace(nd["after"].strip(), edits["next_step_date"])   # date picked, text still had the old date
         if not edits:
             action = "approve"                       # nothing was changed, so it is a plain approval
     rec = actions.apply(store, page, page["meta"]["rep"], doc_id, action, edits, str(form.get("comment", "")))
