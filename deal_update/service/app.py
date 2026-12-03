@@ -5,6 +5,7 @@ DEAL_UPDATE_STORE=firestore on Cloud Run."""
 from __future__ import annotations
 
 import hmac
+import json
 import os
 import sys
 from pathlib import Path
@@ -192,11 +193,17 @@ async def deck_update(deal: str, request: Request, authorization: str = Header("
 
 @app.post("/hs/deck")
 async def hs_deck(request: Request, x_card_key: str = Header("")):
-    """Called by the HubSpot deal card (hubspot.fetch). The card holds DECK_CARD_KEY; only people inside the portal can load it."""
+    """Called by the HubSpot deal card (hubspot.fetch). HubSpot's proxy rejects custom headers, so the key travels in the body (field k); the header still works for curl. Only people inside the portal can load the card."""
     want = os.environ.get("DECK_CARD_KEY", "")
-    if not want or not hmac.compare_digest(x_card_key, want):
+    try:
+        body = json.loads((await request.body()) or b"{}")
+    except Exception:
+        raise HTTPException(400, "Bad request.")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Bad request.")
+    key = x_card_key or str(body.get("k", ""))
+    if not want or not hmac.compare_digest(key, want):
         raise HTTPException(401, "Not allowed.")
-    body = await request.json()
     deal, action = str(body.get("deal", "")), str(body.get("action", "status"))
     if not deal.isdigit() or action not in ("status", "start"):
         raise HTTPException(400, "Bad request.")
