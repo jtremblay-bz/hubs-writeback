@@ -37,6 +37,15 @@ class FileStore:
         with _lock:
             (self.root / "events" / f"{ev['at']}-{os.urandom(3).hex()}.json").write_text(json.dumps(ev))
 
+    def put_doc(self, coll: str, id_: str, data: dict) -> None:
+        with _lock:
+            (self.root / coll).mkdir(parents=True, exist_ok=True)
+            (self.root / coll / f"{id_}.json").write_text(json.dumps(data))
+
+    def get_doc(self, coll: str, id_: str) -> dict | None:
+        p = self.root / coll / f"{id_}.json"
+        return json.loads(p.read_text()) if p.exists() else None
+
     def list_all(self, coll: str) -> list[dict]:
         out = []
         for p in sorted((self.root / coll).glob("*.json")):
@@ -70,6 +79,13 @@ class FirestoreStore:
 
     def log_event(self, ev: dict) -> None:
         self.db.collection("events").document(f"{ev['at']}-{os.urandom(3).hex()}").set(ev)
+
+    def put_doc(self, coll: str, id_: str, data: dict) -> None:
+        self.db.collection(coll).document(id_).set(data)
+
+    def get_doc(self, coll: str, id_: str) -> dict | None:
+        d = self.db.collection(coll).document(id_).get()
+        return d.to_dict() if d.exists else None
 
     def list_all(self, coll: str) -> list[dict]:
         return [{**d.to_dict(), "_id": d.id} for d in self.db.collection(coll).stream()]
@@ -121,6 +137,12 @@ class PostgresStore:
 
     def log_event(self, ev: dict) -> None:
         self._put("events", f"{ev['at']}-{os.urandom(3).hex()}", ev)
+
+    def put_doc(self, coll: str, id_: str, data: dict) -> None:
+        self._put(coll, id_, data)
+
+    def get_doc(self, coll: str, id_: str) -> dict | None:
+        return self._get(coll, id_)
 
     def list_all(self, coll: str) -> list[dict]:
         with self._conn() as c:

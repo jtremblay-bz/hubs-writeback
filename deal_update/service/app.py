@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from datetime import datetime  # noqa: E402
 
 from deal_update import prod_writer  # noqa: E402
-from deal_update.service import actions, adoption, render, storage, tokens  # noqa: E402
+from deal_update.service import actions, adoption, deck, render, storage, tokens  # noqa: E402
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 store = storage.get_store()
@@ -138,3 +138,69 @@ async def ingest(request: Request, authorization: str = Header("")):
     body = await request.json()
     store.put_page(body["slug"], body["page"])
     return JSONResponse({"stored": body["slug"], "deals": len(body["page"]["deals"])})
+
+
+# ---- Deal review deck button (HubSpot link -> queue -> worker on Joe's Mac -> Google Slides link) ----
+def _deck_ok(deal: str, k: str) -> None:
+    try:
+        ok = deck.valid(deal, k)
+    except RuntimeError:
+        raise HTTPException(503, "Deck button is not configured.")
+    if not ok:
+        raise HTTPException(404, "This link is not valid. Open the deck button from the HubSpot deal.")
+
+
+def _worker_ok(authorization: str) -> None:
+    want = os.environ.get("DECK_WORKER_TOKEN", "")
+    if not want or not hmac.compare_digest(authorization, "Bearer " + want):
+        raise HTTPException(401, "Not allowed.")
+
+
+@app.get("/deck/{deal}", response_class=HTMLResponse)
+def deck_page(deal: str, k: str = ""):
+    _deck_ok(deal, k)
+    return HTMLResponse(deck.page_html(deal, k, deck.get(store, deal), render.LOGO), headers=HEAD)
+
+
+@app.get("/deck/{deal}/status")
+def deck_status(deal: str, k: str = ""):
+    _deck_ok(deal, k)
+    return JSONResponse(deck.view(deck.get(store, deal)), headers=HEAD)
+
+
+@app.post("/deck/{deal}/start")
+def deck_start(deal: str, k: str = ""):
+    _deck_ok(deal, k)
+    deck.request(store, deal)
+    _log({"type": "deck_request", "deal": deal})
+    return RedirectResponse(f"/deck/{deal}?k={k}", status_code=303, headers=HEAD)
+
+
+@app.post("/admin/deck/claim")
+def deck_claim(authorization: str = Header("")):
+    _worker_ok(authorization)
+    return JSONResponse(deck.claim(store) or {}, headers=HEAD)
+
+
+@app.post("/admin/deck/{deal}/update")
+async def deck_update(deal: str, request: Request, authorization: str = Header("")):
+    _worker_ok(authorization)
+    if not deal.isdigit():
+        raise HTTPException(400, "Bad deal id.")
+    return JSONResponse(deck.view(deck.update(store, deal, await request.json())), headers=HEAD)
+
+
+@app.post("/hs/deck")
+async def hs_deck(request: Request, x_card_key: str = Header("")):
+    """Called by the HubSpot deal card (hubspot.fetch). The card holds DECK_CARD_KEY; only people inside the portal can load it."""
+    want = os.environ.get("DECK_CARD_KEY", "")
+    if not want or not hmac.compare_digest(x_card_key, want):
+        raise HTTPException(401, "Not allowed.")
+    body = await request.json()
+    deal, action = str(body.get("deal", "")), str(body.get("action", "status"))
+    if not deal.isdigit() or action not in ("status", "start"):
+        raise HTTPException(400, "Bad request.")
+    if action == "start":
+        deck.request(store, deal)
+        _log({"type": "deck_request", "deal": deal, "via": "card"})
+    return JSONResponse(deck.view(deck.get(store, deal)), headers=HEAD)
