@@ -200,6 +200,11 @@ async def hs_deck(request: Request, x_card_key: str = Header("")):
         body = json.loads(raw or b"{}")
     except Exception:
         body = None
+    if isinstance(body, str):  # hubspot.fetch stringifies the body a second time
+        try:
+            body = json.loads(body)
+        except Exception:
+            body = None
     if not isinstance(body, dict):
         seen = raw[:80].decode("utf-8", "replace").replace(want or "\x00", "<key>")
         raise HTTPException(400, f"Bad body (type={request.headers.get('content-type','')}, len={len(raw)}): {seen}")
