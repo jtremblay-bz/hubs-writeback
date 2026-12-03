@@ -195,12 +195,14 @@ async def deck_update(deal: str, request: Request, authorization: str = Header("
 async def hs_deck(request: Request, x_card_key: str = Header("")):
     """Called by the HubSpot deal card (hubspot.fetch). HubSpot's proxy rejects custom headers, so the key travels in the body (field k); the header still works for curl. Only people inside the portal can load the card."""
     want = os.environ.get("DECK_CARD_KEY", "")
+    raw = await request.body()
     try:
-        body = json.loads((await request.body()) or b"{}")
+        body = json.loads(raw or b"{}")
     except Exception:
-        raise HTTPException(400, "Bad request.")
+        body = None
     if not isinstance(body, dict):
-        raise HTTPException(400, "Bad request.")
+        seen = raw[:80].decode("utf-8", "replace").replace(want or "\x00", "<key>")
+        raise HTTPException(400, f"Bad body (type={request.headers.get('content-type','')}, len={len(raw)}): {seen}")
     key = x_card_key or str(body.get("k", ""))
     if not want or not hmac.compare_digest(key, want):
         raise HTTPException(401, "Not allowed.")
