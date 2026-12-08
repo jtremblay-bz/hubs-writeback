@@ -49,7 +49,12 @@ def _log(ev: dict) -> None:
 
 # Manager dashboards: token slug -> (title, HubSpot primary teams it covers). None = everyone. Mint with tokens.sign(slug).
 MANAGERS = {"adoption": ("Deal Update adoption", None),
-            "adoption-matt-virzi": ("Deal Update adoption: Matt Virzi's team (Core East)", ["Core East"])}
+            "adoption-matt-virzi": ("Deal Update adoption: Matt Virzi's team (Core East)", ["Core East"]),
+            "adoption-financial-services": ("Deal Update adoption: Financial Services", ["Financial Services"]),
+            "adoption-mid-market": ("Deal Update adoption: Mid-Market", ["Mid-Market NB East", "Mid-Market NB West", "Mid-Market AISCs"]),
+            "adoption-mid-market-east": ("Deal Update adoption: Mid-Market East", ["Mid-Market NB East"]),
+            "adoption-mid-market-west": ("Deal Update adoption: Mid-Market West", ["Mid-Market NB West"]),
+            "adoption-public-sector": ("Deal Update adoption: Public Sector", ["Public Sector"])}
 
 
 def _manager(token: str) -> tuple[str, list[str] | None]:
